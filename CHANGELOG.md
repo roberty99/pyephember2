@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 - Support for EMBER-TS1, EMBER-TS2, EMBER-PS2 and EMBER-RS systems:
   point indexes and mode values now follow the zone's `systemType`,
@@ -14,9 +14,13 @@
     (point 16) and writes point 17, as the EMBER app does
   - deviceType 514 is a thermostat on EMBER-PS2, and deviceType 516 is
     hot water
+- EMBER-TS1 confirmed by aircooled602 (home-assistant/core#196476):
+  setting the target in AUTO mode now works, and the boiler state
+  (point 18) shows when it is heating.
 - EMBER-PS and systems without a known `systemType` work as before.
 - `tools/ember_report.py`: a read-only script that prints what a system
   reports, without personal details, to help add support for it.
+
 ## 0.5.0
 
 - `EphEmberLocal`: cloud-free mode. It needs no Ember account: zones,

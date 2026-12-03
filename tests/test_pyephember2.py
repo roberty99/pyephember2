@@ -886,6 +886,8 @@ def test_local_other_reports_do_not_confirm(monkeypatch):
 
     client.publish = other_point
     assert ember.set_zone_target_temperature("rad", 22) is False
+
+
 # --- other system types ------------------------------------------------------
 
 def system_zone_program(device_type, system_type, points):
@@ -930,6 +932,34 @@ def test_ts_zone(monkeypatch, system_type, device_type):
     assert pe.boiler_state(zone) == 2
     assert not pe.zone_is_hotwater(zone)
     assert pe.zone_boost_temperature(zone) == 22.0
+
+
+# Points reported by an EMBER-TS1 (CP4 with RFRP-OT and GW03) in Auto,
+# from home-assistant/core#196476: no override, an override to 19.0 set
+# in the app, and a one-hour boost to 20.0 with the boiler firing.
+TS1_REPORTED = {1: 0, 2: 0, 3: 0, 4: 1, 5: 188, 6: 185, 7: 350, 8: 50,
+                9: 0, 10: 0, 11: 0, 12: 165, 13: 0, 14: 200, 15: 0, 16: 0,
+                17: 190, 18: 1, 19: 4, 20: 0}
+
+
+@pytest.mark.parametrize(
+    "points,target,boiler,boost",
+    [
+        ({}, 18.5, 1, False),
+        ({5: 189, 6: 190, 16: 1}, 19.0, 1, False),
+        ({5: 192, 6: 200, 13: 1, 15: 1796333755, 18: 2}, 20.0, 2, True),
+    ],
+)
+def test_ts1_reported_points(monkeypatch, points, target, boiler, boost):
+    _, zone = system_zone(
+        monkeypatch, 2, "EMBER-TS1", {**TS1_REPORTED, **points}
+    )
+    assert pe.zone_mode(zone) == ZoneMode.AUTO
+    assert pe.zone_target_temperature(zone) == target
+    assert pe.boiler_state(zone) == boiler
+    assert pe.zone_is_boost_active(zone) is boost
+    # point 4 is 1 on this system, but advance isn't known to work here
+    assert not pe.zone_advance_active(zone)
 
 
 @pytest.mark.parametrize(
