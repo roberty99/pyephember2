@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name='pyephember2',
-    version='0.5.1',
+    version='0.5.2',
     description='Python library to work with ember from EPH Controls',
     keywords='ephember',
     author='Robert Young',

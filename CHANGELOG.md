@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.2
+
+- Homes that report systemType `EMBER-TS` are handled like EMBER-TS1.
+  Some CP4i kits (RFRP-OT with a GW3 gateway) report it, and it has the
+  same points (roberty99/pyephember2#3). Before this, their mode read as
+  unknown, the boiler always showed off, and target changes in AUTO mode
+  were ignored.
+
 ## 0.5.1
 
 - Support for EMBER-TS1, EMBER-TS2, EMBER-PS2 and EMBER-RS systems:
