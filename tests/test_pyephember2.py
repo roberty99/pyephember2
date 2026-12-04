@@ -936,7 +936,8 @@ def test_ts_zone(monkeypatch, system_type, device_type):
 
 # Points reported by an EMBER-TS1 (CP4 with RFRP-OT and GW03) in Auto,
 # from home-assistant/core#196476: no override, an override to 19.0 set
-# in the app, and a one-hour boost to 20.0 with the boiler firing.
+# in the app, and a boost to 20.0 with the boiler firing (point 13 is
+# just on/off; point 15 holds the end time, whatever the boost length).
 TS1_REPORTED = {1: 0, 2: 0, 3: 0, 4: 1, 5: 188, 6: 185, 7: 350, 8: 50,
                 9: 0, 10: 0, 11: 0, 12: 165, 13: 0, 14: 200, 15: 0, 16: 0,
                 17: 190, 18: 1, 19: 4, 20: 0}
