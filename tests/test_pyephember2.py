@@ -962,6 +962,35 @@ def test_ts1_reported_points(monkeypatch, points, target, boiler, boost):
     assert not pe.zone_advance_active(zone)
 
 
+# Points reported by a CP4i kit (RFRP-OT with GW3) whose home reports
+# systemType "EMBER-TS" (roberty99/pyephember2#3): Auto, a boost to 22.0
+# with the boiler firing.
+TS_REPORTED = {1: 0, 2: 0, 3: 0, 4: 1, 5: 210, 6: 220, 7: 350, 8: 50,
+               9: 0, 10: 0, 11: 0, 12: 225, 13: 4, 14: 220,
+               15: 1795800993, 16: 0, 17: 180, 18: 2, 19: 4, 20: 0}
+
+
+def test_ember_ts_is_like_ts1(monkeypatch):
+    ember, zone = system_zone(monkeypatch, 2, "EMBER-TS", TS_REPORTED)
+    assert pe.zone_mode(zone) == ZoneMode.AUTO
+    assert pe.zone_target_temperature(zone) == 22.0
+    assert pe.zone_current_temperature(zone) == 21.0
+    assert pe.boiler_state(zone) == 2
+    assert pe.zone_is_boost_active(zone)
+    assert not pe.zone_advance_active(zone)
+    assert pe.zone_command_point(
+        zone, pe.ZoneCommand('MODE', pe.get_zone_mode_value(
+            zone, ZoneMode.OFF))) == ('SMALL_INT', 11, 4)
+
+    sent = []
+    monkeypatch.setattr(
+        EphEmber, "_send_zone_commands",
+        lambda self, zone, commands: sent.append(commands) or True)
+    assert ember.set_zone_target_temperature(zone["zoneid"], 19.5)
+    assert [pe.zone_command_point(zone, c) for c in sent[0]] == [
+        ('SMALL_INT', 16, 1), ('TEMP_RW', 17, 195)]
+
+
 @pytest.mark.parametrize(
     "points,mode,target",
     [
