@@ -240,6 +240,30 @@ def test_boost_and_advance_build_commands(monkeypatch):
             pe.zone_command_to_ints({"deviceType": 2}, cmd)
 
 
+def test_ember_ps_boost_commands(monkeypatch):
+    """The boost an EMBER-PS gateway accepted live (2026-12-07): the
+    programmer showed a one-hour boost, the boiler fired, and setting
+    the hours to 0 ended it."""
+    ember = make_ember(monkeypatch, load_fixture())
+    zone = zones_by_name(ember)["Hot Water"]
+    sent = []
+    monkeypatch.setattr(
+        EphEmber, "_send_zone_commands",
+        lambda self, zone, commands: sent.append(commands) or True)
+
+    before = int(datetime.datetime.now().timestamp())
+    assert ember.activate_zone_boost(zone["zoneid"], num_hours=1)
+    assert ember.deactivate_zone_boost(zone["zoneid"])
+    start, stop = ([pe.zone_command_point(zone, c) for c in cmds]
+                   for cmds in sent)
+    # point 8 = hours, point 9 = start time; the boost temperature
+    # (point 14) is left as the zone has it
+    assert start[0] == ('SMALL_INT', 8, 1)
+    assert start[1][1] == 9 and before <= start[1][2] <= before + 5
+    assert len(start) == 2
+    assert stop == [('SMALL_INT', 8, 0)]
+
+
 def test_set_zone_mode_command(monkeypatch):
     ember = make_ember(monkeypatch, load_fixture())
     zoneid = zones_by_name(ember)["Radiators"]["zoneid"]

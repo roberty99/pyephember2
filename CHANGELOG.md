@@ -11,6 +11,12 @@
 - A zone without a boost point no longer raises an error when checking
   for an active boost.
 - EMBER-PS2 tests built from that report.
+- Boosts sent with `activate_zone_boost` and `deactivate_zone_boost`
+  were tested live on an EMBER-PS through a local broker: the programmer
+  showed the one-hour boost, the boiler fired, and cancelling stopped
+  it. On EMBER-PS the boost aims for the target the zone has when it
+  starts, a target change during a boost changes the boost temperature,
+  and the usual target comes back when the boost ends.
 
 ## 0.5.2
 
