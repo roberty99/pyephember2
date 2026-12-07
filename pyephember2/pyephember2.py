@@ -599,7 +599,7 @@ def zone_is_boost_active(zone):
     """
     Is the boost active for the zone
     """
-    return zone_boost_hours(zone) > 0
+    return (zone_boost_hours(zone) or 0) > 0
 
 
 def zone_boost_hours(zone):
@@ -635,15 +635,22 @@ def zone_temperature(zone, label):
 
 def zone_target_temperature(zone):
     """
-    Get target temperature for this zone
+    Get target temperature for this zone.
+    While a boost is on, this is the boost temperature, which is what the
+    thermostat aims for: EMBER-PS keeps its usual target in point 6 during
+    a boost, and EMBER-PS2 in OFF mode reads point 12.
     """
     if _has_no_temperature(zone):
         return None
+    if zone_is_boost_active(zone):
+        boost_temperature = zone_boost_temperature(zone)
+        if boost_temperature:
+            return boost_temperature
     return zone_temperature(zone, PointIndex.TARGET_TEMP)
 
 def zone_boost_temperature(zone):
     """
-    Get target temperature for this zone
+    Get boost temperature for this zone
     """
     return zone_temperature(zone, PointIndex.BOOST_TEMP)
 

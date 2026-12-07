@@ -99,6 +99,35 @@ def test_reads_ember_ps_zones(monkeypatch):
     assert pe.zone_target_temperature(hot_water) == 60.0
 
 
+def test_ember_ps_boost_target(monkeypatch):
+    # live EMBER-PS boost to 21.0 in OFF mode: point 6 keeps the usual
+    # target (19.0), point 9 holds the boost start time
+    data = load_fixture()
+    for index, value in {6: 190, 7: 3, 8: 1, 9: 1796673947, 10: 2,
+                         14: 210}.items():
+        set_point(data, "Radiators", index, value)
+    radiators = zones_by_name(make_ember(monkeypatch, data))["Radiators"]
+    assert pe.zone_is_boost_active(radiators)
+    assert pe.zone_mode(radiators) == ZoneMode.OFF
+    assert pe.zone_target_temperature(radiators) == 21.0
+    assert pe.boiler_state(radiators) == 2
+
+    # boost cancelled: back to the usual target
+    set_point(data, "Radiators", 8, 0)
+    set_point(data, "Radiators", 9, 0)
+    radiators = zones_by_name(make_ember(monkeypatch, data))["Radiators"]
+    assert not pe.zone_is_boost_active(radiators)
+    assert pe.zone_target_temperature(radiators) == 19.0
+
+
+def test_boost_without_boost_temperature_keeps_target(monkeypatch):
+    data = load_fixture()
+    for index, value in {6: 190, 8: 1, 14: 0}.items():
+        set_point(data, "Radiators", index, value)
+    radiators = zones_by_name(make_ember(monkeypatch, data))["Radiators"]
+    assert pe.zone_target_temperature(radiators) == 19.0
+
+
 @pytest.mark.parametrize(
     "value,expected",
     [(0, ZoneMode.AUTO), (1, ZoneMode.ALL_DAY), (2, ZoneMode.ON),
@@ -209,6 +238,30 @@ def test_boost_and_advance_build_commands(monkeypatch):
         cmds = cmds if isinstance(cmds, list) else [cmds]
         for cmd in cmds:
             pe.zone_command_to_ints({"deviceType": 2}, cmd)
+
+
+def test_ember_ps_boost_commands(monkeypatch):
+    """The boost an EMBER-PS gateway accepted live (2026-12-07): the
+    programmer showed a one-hour boost, the boiler fired, and setting
+    the hours to 0 ended it."""
+    ember = make_ember(monkeypatch, load_fixture())
+    zone = zones_by_name(ember)["Hot Water"]
+    sent = []
+    monkeypatch.setattr(
+        EphEmber, "_send_zone_commands",
+        lambda self, zone, commands: sent.append(commands) or True)
+
+    before = int(datetime.datetime.now().timestamp())
+    assert ember.activate_zone_boost(zone["zoneid"], num_hours=1)
+    assert ember.deactivate_zone_boost(zone["zoneid"])
+    start, stop = ([pe.zone_command_point(zone, c) for c in cmds]
+                   for cmds in sent)
+    # point 8 = hours, point 9 = start time; the boost temperature
+    # (point 14) is left as the zone has it
+    assert start[0] == ('SMALL_INT', 8, 1)
+    assert start[1][1] == 9 and before <= start[1][2] <= before + 5
+    assert len(start) == 2
+    assert stop == [('SMALL_INT', 8, 0)]
 
 
 def test_set_zone_mode_command(monkeypatch):
@@ -335,8 +388,10 @@ def test_command_updates_cached_zone(monkeypatch):
     assert ember.set_zone_mode(zoneid, ZoneMode.ON)
     assert ember.activate_zone_boost(zoneid, boost_temperature=23, num_hours=2)
 
-    # the same dict callers (e.g. Home Assistant) already hold is updated
-    assert pe.zone_target_temperature(radiators) == 21.5
+    # the same dict callers (e.g. Home Assistant) already hold is updated;
+    # while the boost is on the target is the boost temperature
+    assert pe.zone_temperature(radiators, pe.PointIndex.TARGET_TEMP) == 21.5
+    assert pe.zone_target_temperature(radiators) == 23.0
     assert pe.zone_mode(radiators) == ZoneMode.ON
     assert pe.zone_boost_hours(radiators) == 2
     assert pe.zone_boost_temperature(radiators) == 23.0
@@ -1026,6 +1081,49 @@ def test_ps2_thermostat(monkeypatch, value, mode):
 def test_ps2_hot_water(monkeypatch):
     _, zone = system_zone(monkeypatch, 516, "EMBER-PS2", TS_POINTS)
     assert pe.zone_is_hotwater(zone)
+
+
+# Points reported by an EMBER-PS2 (GW04, RFR-V2 room thermostats and an
+# RFC-V2 hot water thermostat; roberty99/pyephember2#3). Point 6 is the
+# target in use, point 12 the usual (comfort) target.
+PS2_REPORTED = {1: 0, 2: 0, 3: 0, 4: 1, 5: 185, 6: 210, 7: 350, 8: 50,
+                9: 0, 10: 0, 11: 0, 12: 210, 13: 0, 14: 190, 15: 0,
+                16: 0, 17: 0, 18: 2, 19: 4, 20: 0}
+
+
+@pytest.mark.parametrize(
+    "points,mode,current,target,boiler,boost",
+    [
+        # Auto, heating
+        ({}, ZoneMode.AUTO, 18.5, 21.0, 2, False),
+        # Auto outside the programmed times: aims for the setback 15.5
+        ({5: 190, 6: 155, 12: 185, 18: 1}, ZoneMode.AUTO, 19.0, 15.5, 1,
+         False),
+        # Off with a boost to 19.0 running
+        ({5: 160, 6: 190, 11: 4, 12: 175, 13: 1, 15: 1796592840},
+         ZoneMode.OFF, 16.0, 19.0, 2, True),
+    ],
+)
+def test_ps2_reported_points(monkeypatch, points, mode, current, target,
+                             boiler, boost):
+    _, zone = system_zone(
+        monkeypatch, 514, "EMBER-PS2", {**PS2_REPORTED, **points}
+    )
+    assert not pe.zone_is_hotwater(zone)
+    assert pe.zone_mode(zone) == mode
+    assert pe.zone_current_temperature(zone) == current
+    assert pe.zone_target_temperature(zone) == target
+    assert pe.boiler_state(zone) == boiler
+    assert pe.zone_is_boost_active(zone) is boost
+
+
+def test_ps2_reported_hot_water(monkeypatch):
+    _, zone = system_zone(monkeypatch, 516, "EMBER-PS2", {
+        **PS2_REPORTED, 5: 260, 6: 590, 7: 900, 8: 100, 11: 4, 12: 590,
+        14: 600})
+    assert pe.zone_is_hotwater(zone)
+    assert pe.zone_mode(zone) == ZoneMode.OFF
+    assert pe.zone_target_temperature(zone) == 59.0
 
 
 def test_514_without_system_type_unchanged(monkeypatch):
