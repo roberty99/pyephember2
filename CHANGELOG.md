@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.3
+
+- While a boost is on, the target temperature is the boost temperature,
+  which is what the thermostat aims for. Before this, EMBER-PS showed
+  the usual target during a boost (point 6 doesn't change), and
+  EMBER-PS2 zones in OFF mode showed the usual target from point 12.
+  Seen on an EMBER-PS boost and on the first EMBER-PS2 report
+  (roberty99/pyephember2#3).
+- A zone without a boost point no longer raises an error when checking
+  for an active boost.
+- EMBER-PS2 tests built from that report.
+
 ## 0.5.2
 
 - Homes that report systemType `EMBER-TS` are handled like EMBER-TS1.
