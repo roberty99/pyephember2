@@ -122,7 +122,8 @@ def _raw_point_value(zone, index):
 
 def _overridable_target_index(zone):
     """
-    Target temperature point on EMBER-TS1, EMBER-TS2 and EMBER-PS2:
+    Target temperature point on EMBER-TS1, EMBER-TS2 and EMBER-PS2
+    (PS2 has never been seen with the override set):
     in AUTO mode 6 follows the schedule and 17 holds a changed target
     (while the override point 16 is 1); the other modes use 12.
     """
@@ -148,12 +149,20 @@ _OVERRIDABLE_SYSTEM_INDEXES = {
     PointIndex.BOILER_STATE: 18,
 }
 
+# EMBER-PS2 reports the zone's own heat demand in point 32. On room
+# thermostats it matches point 18, but the hot water zone has shown
+# 18 = 2 while Off (twice), with 32 = 1 (roberty99/pyephember2#3).
+_PS2_INDEXES = {
+    **_OVERRIDABLE_SYSTEM_INDEXES,
+    PointIndex.BOILER_STATE: 32,
+}
+
 _SYSTEM_POINT_INDEXES = {
     # some EMBER-TS1 kits (CP4i: RFRP-OT with GW03) report "EMBER-TS"
     "EMBER-TS": _OVERRIDABLE_SYSTEM_INDEXES,
     "EMBER-TS1": _OVERRIDABLE_SYSTEM_INDEXES,
     "EMBER-TS2": _OVERRIDABLE_SYSTEM_INDEXES,
-    "EMBER-PS2": _OVERRIDABLE_SYSTEM_INDEXES,
+    "EMBER-PS2": _PS2_INDEXES,
     "EMBER-RS": {
         PointIndex.ADVANCE_ACTIVE: 4,
         PointIndex.CURRENT_TEMP: 5,
@@ -171,7 +180,7 @@ _SYSTEM_POINT_INDEXES = {
 _END_TIME_BOOST_SYSTEMS = tuple(_SYSTEM_POINT_INDEXES)
 
 # Systems where changing the target in AUTO mode sets an override
-_OVERRIDE_SYSTEMS = ("EMBER-TS", "EMBER-TS1", "EMBER-TS2", "EMBER-PS2")
+_OVERRIDE_SYSTEMS = ("EMBER-TS", "EMBER-TS1", "EMBER-TS2")
 
 _ON_OFF_MODES = {ZoneMode.AUTO: 0, ZoneMode.ON: 1, ZoneMode.OFF: 4}
 
@@ -1165,6 +1174,8 @@ class EphEmber:
         return sent
 
     def _set_zone_target_temperature(self, zone, target_temperature):
+        if zone.get("systemType") == "EMBER-PS2":
+            return self._set_ps2_target_temperature(zone, target_temperature)
         if (zone.get("systemType") in _OVERRIDE_SYSTEMS
                 and zone_mode(zone) == ZoneMode.AUTO):
             # AUTO keeps the schedule's target in point 6; a changed
@@ -1176,6 +1187,23 @@ class EphEmber:
         return self._send_zone_commands(
             zone, ZoneCommand('TARGET_TEMP', target_temperature)
         )
+
+    def _set_ps2_target_temperature(self, zone, target_temperature):
+        """
+        EMBER-PS2 has no AUTO override: the Ember app changes the zone's
+        target (point 12) in every mode, and point 6 follows it while
+        the schedule is in a comfort period. Outside one, point 6 keeps
+        the setback temperature.
+        """
+        in_comfort = (zone_mode(zone) == ZoneMode.AUTO
+                      and _raw_point_value(zone, 6)
+                      == _raw_point_value(zone, 12))
+        sent = self._send_zone_commands(
+            zone, ZoneCommand('TARGET_TEMP', target_temperature, 12)
+        )
+        if sent and in_comfort:
+            zone_apply_points(zone, [(6, int(round(10 * target_temperature)))])
+        return sent
 
     def _set_zone_boost_temperature(self, zone, target_temperature):
         return self._send_zone_commands(

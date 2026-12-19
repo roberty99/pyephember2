@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- EMBER-PS2: the boiler state comes from point 32, the zone's own heat
+  demand. It matches point 18 on room thermostats, but the hot water
+  zone reported 18 = 2 while Off in both reports (point 32 = 1).
+- EMBER-PS2: a target change writes point 12 in every mode, the way the
+  Ember app does. PS2 never used the AUTO override points 16/17 that
+  EMBER-TS1/TS2 use; the second EMBER-PS2 report
+  (roberty99/pyephember2#3) shows the app's Auto, On and All Day
+  changes all landing in point 12.
+- Tests from the second EMBER-PS2 report.
+
 ## 0.5.3
 
 - While a boost is on, the target temperature is the boost temperature,
