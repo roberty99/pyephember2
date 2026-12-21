@@ -989,6 +989,39 @@ def test_ts_zone(monkeypatch, system_type, device_type):
     assert pe.zone_boost_temperature(zone) == 22.0
 
 
+@pytest.mark.parametrize("hours", [1, 3])
+def test_ps2_boost_runs_until_end_time(monkeypatch, hours):
+    """An EMBER-PS2 app boost of 3 hours set 13 = 1, 14 = the boost
+    target and 15 = the end time, 3 hours ahead (pyephember2#3)."""
+    ember, zone = system_zone(monkeypatch, 514, "EMBER-PS2", PS2_REPORTED)
+    sent = capture_commands(monkeypatch, ember)
+    before = int(datetime.datetime.now().timestamp())
+    ember.activate_zone_boost(zone["zoneid"], boost_temperature=22.5,
+                              num_hours=hours)
+    flag, temp, end = sent[0]
+    assert flag == [0, 13, 1, 1]
+    assert temp == [0, 14, 4, 0, 225]
+    end_time = int.from_bytes(bytes(end[3:]), "big")
+    assert before + 3600 * hours <= end_time <= before + 3600 * hours + 5
+
+
+def test_ps2_reported_long_boost(monkeypatch):
+    """Report 3: zone boosted from the app for 3 hours at 22.5."""
+    _, zone = system_zone(monkeypatch, 514, "EMBER-PS2", {
+        **PS2_REPORTED, 5: 189, 6: 225, 11: 0, 12: 185, 13: 1, 14: 225,
+        15: 1797813600, 18: 2, 32: 2})
+    assert pe.zone_is_boost_active(zone)
+    assert pe.zone_target_temperature(zone) == 22.5
+    assert pe.zone_is_active(zone)
+
+
+def test_ps2_hot_water_heating_from_point_32(monkeypatch):
+    """Report 3: hot water On and heating, 32 = 2 (it was 1 while Off)."""
+    _, zone = system_zone(monkeypatch, 516, "EMBER-PS2", {
+        **PS2_HOT_WATER, 5: 270, 11: 10, 18: 2, 32: 2})
+    assert pe.zone_is_active(zone)
+
+
 # Points reported by an EMBER-TS1 (CP4 with RFRP-OT and GW03) in Auto,
 # from home-assistant/core#196476: no override, an override to 19.0 set
 # in the app, and a boost to 20.0 with the boiler firing (point 13 is

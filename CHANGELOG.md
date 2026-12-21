@@ -10,7 +10,12 @@
   EMBER-TS1/TS2 use; the second EMBER-PS2 report
   (roberty99/pyephember2#3) shows the app's Auto, On and All Day
   changes all landing in point 12.
-- Tests from the second EMBER-PS2 report.
+- EMBER-PS2: boosts can last up to 3 hours. Point 13 is only on/off and
+  point 15 is the end time; a 3-hour app boost in the third report set
+  13 = 1 and the end time 3 hours ahead. Other end-time systems stay
+  capped at an hour.
+- Tests from the second and third EMBER-PS2 reports (third report also
+  confirms hot water point 32 = 2 while heating).
 
 ## 0.5.3
 
