@@ -989,6 +989,39 @@ def test_ts_zone(monkeypatch, system_type, device_type):
     assert pe.zone_boost_temperature(zone) == 22.0
 
 
+@pytest.mark.parametrize("hours", [1, 3])
+def test_ps2_boost_runs_until_end_time(monkeypatch, hours):
+    """An EMBER-PS2 app boost of 3 hours set 13 = 1, 14 = the boost
+    target and 15 = the end time, 3 hours ahead (pyephember2#3)."""
+    ember, zone = system_zone(monkeypatch, 514, "EMBER-PS2", PS2_REPORTED)
+    sent = capture_commands(monkeypatch, ember)
+    before = int(datetime.datetime.now().timestamp())
+    ember.activate_zone_boost(zone["zoneid"], boost_temperature=22.5,
+                              num_hours=hours)
+    flag, temp, end = sent[0]
+    assert flag == [0, 13, 1, 1]
+    assert temp == [0, 14, 4, 0, 225]
+    end_time = int.from_bytes(bytes(end[3:]), "big")
+    assert before + 3600 * hours <= end_time <= before + 3600 * hours + 5
+
+
+def test_ps2_reported_long_boost(monkeypatch):
+    """Report 3: zone boosted from the app for 3 hours at 22.5."""
+    _, zone = system_zone(monkeypatch, 514, "EMBER-PS2", {
+        **PS2_REPORTED, 5: 189, 6: 225, 11: 0, 12: 185, 13: 1, 14: 225,
+        15: 1797813600, 18: 2, 32: 2})
+    assert pe.zone_is_boost_active(zone)
+    assert pe.zone_target_temperature(zone) == 22.5
+    assert pe.zone_is_active(zone)
+
+
+def test_ps2_hot_water_heating_from_point_32(monkeypatch):
+    """Report 3: hot water On and heating, 32 = 2 (it was 1 while Off)."""
+    _, zone = system_zone(monkeypatch, 516, "EMBER-PS2", {
+        **PS2_HOT_WATER, 5: 270, 11: 10, 18: 2, 32: 2})
+    assert pe.zone_is_active(zone)
+
+
 # Points reported by an EMBER-TS1 (CP4 with RFRP-OT and GW03) in Auto,
 # from home-assistant/core#196476: no override, an override to 19.0 set
 # in the app, and a boost to 20.0 with the boiler firing (point 13 is
@@ -1088,7 +1121,8 @@ def test_ps2_hot_water(monkeypatch):
 # target in use, point 12 the usual (comfort) target.
 PS2_REPORTED = {1: 0, 2: 0, 3: 0, 4: 1, 5: 185, 6: 210, 7: 350, 8: 50,
                 9: 0, 10: 0, 11: 0, 12: 210, 13: 0, 14: 190, 15: 0,
-                16: 0, 17: 0, 18: 2, 19: 4, 20: 0}
+                16: 0, 17: 0, 18: 2, 19: 4, 20: 0, 31: 1, 32: 2, 33: 1,
+                34: 30, 35: 2, 36: 180}
 
 
 @pytest.mark.parametrize(
@@ -1097,8 +1131,8 @@ PS2_REPORTED = {1: 0, 2: 0, 3: 0, 4: 1, 5: 185, 6: 210, 7: 350, 8: 50,
         # Auto, heating
         ({}, ZoneMode.AUTO, 18.5, 21.0, 2, False),
         # Auto outside the programmed times: aims for the setback 15.5
-        ({5: 190, 6: 155, 12: 185, 18: 1}, ZoneMode.AUTO, 19.0, 15.5, 1,
-         False),
+        ({5: 190, 6: 155, 12: 185, 18: 1, 32: 1}, ZoneMode.AUTO, 19.0,
+         15.5, 1, False),
         # Off with a boost to 19.0 running
         ({5: 160, 6: 190, 11: 4, 12: 175, 13: 1, 15: 1796592840},
          ZoneMode.OFF, 16.0, 19.0, 2, True),
@@ -1117,13 +1151,78 @@ def test_ps2_reported_points(monkeypatch, points, mode, current, target,
     assert pe.zone_is_boost_active(zone) is boost
 
 
-def test_ps2_reported_hot_water(monkeypatch):
-    _, zone = system_zone(monkeypatch, 516, "EMBER-PS2", {
-        **PS2_REPORTED, 5: 260, 6: 590, 7: 900, 8: 100, 11: 4, 12: 590,
-        14: 600})
+# The second report: the same zones in Auto (target changed in the app),
+# On (at its 18.5 target) and All Day (heating to 17.5). The app never
+# set the override points 16/17: in every mode it changes point 12, and
+# point 6 follows it in a comfort period. Zones 1 and 4 had boosted
+# earlier, which leaves the end time in point 15 with point 13 at 0.
+@pytest.mark.parametrize(
+    "points,mode,current,target,boiler",
+    [
+        ({5: 183, 6: 200, 12: 200, 15: 1797604980, 36: 170},
+         ZoneMode.AUTO, 18.3, 20.0, 2),
+        ({5: 185, 6: 155, 11: 10, 12: 185, 18: 1, 32: 1, 36: 155},
+         ZoneMode.ON, 18.5, 18.5, 1),
+        ({5: 135, 6: 175, 11: 9, 12: 175, 36: 145},
+         ZoneMode.ALL_DAY, 13.5, 17.5, 2),
+    ],
+)
+def test_ps2_second_report(monkeypatch, points, mode, current, target,
+                           boiler):
+    _, zone = system_zone(
+        monkeypatch, 514, "EMBER-PS2", {**PS2_REPORTED, **points}
+    )
+    assert pe.zone_mode(zone) == mode
+    assert pe.zone_current_temperature(zone) == current
+    assert pe.zone_target_temperature(zone) == target
+    assert pe.boiler_state(zone) == boiler
+    assert not pe.zone_is_boost_active(zone)
+
+
+PS2_HOT_WATER = {**PS2_REPORTED, 5: 260, 6: 590, 7: 900, 8: 100, 11: 4,
+                 12: 590, 14: 600, 19: 50, 32: 1, 33: 0, 34: 0, 35: 0,
+                 36: 0}
+
+
+@pytest.mark.parametrize("current", [260, 290])
+def test_ps2_reported_hot_water(monkeypatch, current):
+    _, zone = system_zone(
+        monkeypatch, 516, "EMBER-PS2", {**PS2_HOT_WATER, 5: current}
+    )
     assert pe.zone_is_hotwater(zone)
     assert pe.zone_mode(zone) == ZoneMode.OFF
     assert pe.zone_target_temperature(zone) == 59.0
+    # point 18 is 2 in both reports while Off; point 32 says not heating
+    assert pe.boiler_state(zone) == 1
+
+
+def test_ps2_target_in_auto_writes_point_12(monkeypatch):
+    ember, zone = system_zone(monkeypatch, 514, "EMBER-PS2", PS2_REPORTED)
+    sent = capture_commands(monkeypatch, ember)
+    assert ember.set_zone_target_temperature(zone["zoneid"], 20)
+    assert sent == [[[0, 12, 4, 0, 200]]]
+    # in a comfort period point 6 follows, so the new target shows at once
+    assert pe.zone_target_temperature(ember.get_zone(zone["zoneid"])) == 20.0
+
+
+def test_ps2_target_in_auto_setback(monkeypatch):
+    ember, zone = system_zone(monkeypatch, 514, "EMBER-PS2", {
+        **PS2_REPORTED, 6: 155, 12: 185})
+    sent = capture_commands(monkeypatch, ember)
+    assert ember.set_zone_target_temperature(zone["zoneid"], 20)
+    assert sent == [[[0, 12, 4, 0, 200]]]
+    # outside a comfort period the zone still aims for the setback
+    assert pe.zone_target_temperature(ember.get_zone(zone["zoneid"])) == 15.5
+
+
+@pytest.mark.parametrize("mode", [9, 10])
+def test_ps2_target_in_manual_modes(monkeypatch, mode):
+    ember, zone = system_zone(monkeypatch, 514, "EMBER-PS2", {
+        **PS2_REPORTED, 11: mode, 12: 185})
+    sent = capture_commands(monkeypatch, ember)
+    assert ember.set_zone_target_temperature(zone["zoneid"], 19.5)
+    assert sent == [[[0, 12, 4, 0, 195]]]
+    assert pe.zone_target_temperature(ember.get_zone(zone["zoneid"])) == 19.5
 
 
 def test_514_without_system_type_unchanged(monkeypatch):
